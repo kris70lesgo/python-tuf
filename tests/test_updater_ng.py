@@ -209,6 +209,69 @@ class TestUpdater(unittest.TestCase):
         path = self.updater.find_cached_target(info3)
         self.assertEqual(path, os.path.join(self.dl_dir, info3.path))
 
+    def test_refresh_progress_logging(self) -> None:
+        for role in (Timestamp.type, Snapshot.type, Targets.type):
+            os.remove(os.path.join(self.client_directory, f"{role}.json"))
+
+        with self.assertLogs("tuf.ngclient.updater", level="INFO") as first:
+            self.updater.refresh()
+        self.assertTrue(
+            first.output[0].endswith("Refreshing top-level metadata")
+        )
+        for role in (Timestamp.type, Snapshot.type, Targets.type):
+            self.assertTrue(
+                any(
+                    f"Downloaded {role} v" in message
+                    for message in first.output
+                )
+            )
+
+        os.remove(os.path.join(self.client_directory, "role1.json"))
+        with self.assertLogs("tuf.ngclient.updater", level="INFO") as delegated:
+            self.updater.get_targetinfo("file3.txt")
+        self.assertTrue(
+            any("Downloaded role1 v" in msg for msg in delegated.output)
+        )
+
+        updater = Updater(
+            self.client_directory, self.metadata_url, bootstrap=None
+        )
+        with self.assertLogs("tuf.ngclient.updater", level="INFO") as second:
+            updater.refresh()
+            updater.get_targetinfo("file3.txt")
+        self.assertTrue(
+            any("Remote timestamp is unchanged" in msg for msg in second.output)
+        )
+        self.assertTrue(any("Loaded role1 v" in msg for msg in second.output))
+        for role in (Timestamp.type, Snapshot.type, Targets.type):
+            self.assertTrue(
+                any(f"Loaded {role} v" in message for message in second.output)
+            )
+
+    def test_root_progress_logging(self) -> None:
+        with open(os.path.join(self.client_directory, "root.json"), "rb") as f:
+            bootstrap = f.read()
+        self._modify_repository_root(lambda _: None, bump_version=True)
+        with self.assertLogs(
+            "tuf.ngclient.updater", level="INFO"
+        ) as downloaded:
+            self.updater.refresh()
+        self.assertTrue(
+            any("Downloaded root v2" in msg for msg in downloaded.output)
+        )
+
+        updater = Updater(
+            self.client_directory, self.metadata_url, bootstrap=bootstrap
+        )
+        with self.assertLogs("tuf.ngclient.updater", level="INFO") as cached:
+            updater.refresh()
+        self.assertTrue(
+            any(
+                "Loaded root v2 from local cache" in msg
+                for msg in cached.output
+            )
+        )
+
     def test_refresh_with_only_local_root(self) -> None:
         os.remove(os.path.join(self.client_directory, "timestamp.json"))
         os.remove(os.path.join(self.client_directory, "snapshot.json"))

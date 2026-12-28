@@ -177,10 +177,17 @@ class Updater:
             DownloadError: Download of a metadata file failed in some way
         """
 
+        logger.info("Refreshing top-level metadata")
+        logger.info("Updating root metadata")
         self._load_root()
+        logger.info("Using root v%d", self._trusted_set.root.version)
+        logger.info("Updating timestamp metadata")
         self._load_timestamp()
+        logger.info("Updating snapshot metadata")
         self._load_snapshot()
+        logger.info("Updating targets metadata")
         self._load_targets(Targets.type, Root.type)
+        logger.info("Top-level metadata refresh complete")
 
     def _generate_target_file_path(self, targetinfo: TargetFile) -> str:
         if self.target_dir is None:
@@ -405,7 +412,10 @@ class Updater:
                         self._dir, "root_history", f"{next_version}.root.json"
                     )
                     with open(root_path, "rb") as f:
-                        self._trusted_set.update_root(f.read())
+                        root = self._trusted_set.update_root(f.read())
+                    logger.info(
+                        "Loaded root v%d from local cache", root.version
+                    )
                     continue
                 except (OSError, exceptions.RepositoryError) as e:
                     # this root did not exist locally or is invalid
@@ -418,8 +428,9 @@ class Updater:
                         self.config.root_max_length,
                         next_version,
                     )
-                    self._trusted_set.update_root(data)
+                    root = self._trusted_set.update_root(data)
                     self._persist_root(next_version, data)
+                    logger.info("Downloaded root v%d", root.version)
 
                 except exceptions.DownloadHTTPError as exception:
                     if exception.status_code not in {403, 404}:
@@ -434,7 +445,10 @@ class Updater:
         """Load local and remote timestamp metadata."""
         try:
             data = self._load_local_metadata(Timestamp.type)
-            self._trusted_set.update_timestamp(data)
+            timestamp = self._trusted_set.update_timestamp(data)
+            logger.info(
+                "Loaded timestamp v%d from local cache", timestamp.version
+            )
         except (OSError, exceptions.RepositoryError) as e:
             # Local timestamp does not exist or is invalid
             logger.debug("Local timestamp not valid as final: %s", e)
@@ -444,20 +458,28 @@ class Updater:
             Timestamp.type, self.config.timestamp_max_length
         )
         try:
-            self._trusted_set.update_timestamp(data)
+            timestamp = self._trusted_set.update_timestamp(data)
         except exceptions.EqualVersionNumberError:
             # If the new timestamp version is the same as current, discard the
             # new timestamp. This is normal and it shouldn't raise any error.
+            logger.info(
+                "Remote timestamp is unchanged (v%d)",
+                self._trusted_set.timestamp.version,
+            )
             return
 
         self._persist_metadata(Timestamp.type, data)
+        logger.info("Downloaded timestamp v%d", timestamp.version)
 
     def _load_snapshot(self) -> None:
         """Load local (and if needed remote) snapshot metadata."""
         try:
             data = self._load_local_metadata(Snapshot.type)
-            self._trusted_set.update_snapshot(data, trusted=True)
+            snapshot = self._trusted_set.update_snapshot(data, trusted=True)
             logger.debug("Local snapshot is valid: not downloading new one")
+            logger.info(
+                "Loaded snapshot v%d from local cache", snapshot.version
+            )
         except (OSError, exceptions.RepositoryError) as e:
             # Local snapshot does not exist or is invalid: update from remote
             logger.debug("Local snapshot not valid as final: %s", e)
@@ -469,8 +491,9 @@ class Updater:
                 version = snapshot_meta.version
 
             data = self._download_metadata(Snapshot.type, length, version)
-            self._trusted_set.update_snapshot(data)
+            snapshot = self._trusted_set.update_snapshot(data)
             self._persist_metadata(Snapshot.type, data)
+            logger.info("Downloaded snapshot v%d", snapshot.version)
 
     def _load_targets(self, role: str, parent_role: str) -> Targets:
         """Load local (and if needed remote) metadata for ``role``."""
@@ -485,6 +508,11 @@ class Updater:
                 data, role, parent_role
             )
             logger.debug("Local %s is valid: not downloading new one", role)
+            logger.info(
+                "Loaded %s v%d from local cache",
+                role,
+                delegated_targets.version,
+            )
             return delegated_targets
         except (OSError, exceptions.RepositoryError) as e:
             # Local 'role' does not exist or is invalid: update from remote
@@ -507,6 +535,7 @@ class Updater:
                 data, role, parent_role
             )
             self._persist_metadata(role, data)
+            logger.info("Downloaded %s v%d", role, delegated_targets.version)
 
             return delegated_targets
 
