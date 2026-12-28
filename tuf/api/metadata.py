@@ -251,7 +251,9 @@ class Metadata(Generic[T]):
         Args:
             data: Metadata content.
             deserializer: ``MetadataDeserializer`` implementation to use.
-                Default is ``JSONDeserializer``.
+                Default is ``JSONDeserializer``, which constructs an instance
+                of this class. A supplied deserializer is responsible for
+                constructing the desired class.
 
         Raises:
             DeserializationError: The file cannot be deserialized.
@@ -264,7 +266,7 @@ class Metadata(Generic[T]):
             # Use local scope import to avoid circular import errors
             from tuf.api.serialization.json import JSONDeserializer  # noqa: PLC0415
 
-            deserializer = JSONDeserializer()
+            deserializer = JSONDeserializer(cls)
 
         return deserializer.deserialize(data)
 

@@ -28,13 +28,22 @@ from tuf.api.serialization import (
 
 
 class JSONDeserializer(MetadataDeserializer):
-    """Provides JSON to Metadata deserialize method."""
+    """Provides JSON to Metadata deserialize method.
+
+    Args:
+        metadata_class: Class used to construct the deserialized metadata.
+    """
+
+    metadata_class: type[Metadata] = Metadata
+
+    def __init__(self, metadata_class: type[Metadata] = Metadata) -> None:
+        self.metadata_class = metadata_class
 
     def deserialize(self, raw_data: bytes) -> Metadata:
         """Deserialize utf-8 encoded JSON bytes into Metadata object."""
         try:
             json_dict = json.loads(raw_data.decode("utf-8"))
-            metadata_obj = Metadata.from_dict(json_dict)
+            metadata_obj = self.metadata_class.from_dict(json_dict)
 
         except Exception as e:
             raise DeserializationError("Failed to deserialize JSON") from e

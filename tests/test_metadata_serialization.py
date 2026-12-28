@@ -10,7 +10,9 @@ import copy
 import json
 import logging
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from securesystemslib.signer import Signature
 
@@ -30,6 +32,7 @@ from tuf.api.metadata import (
     Timestamp,
 )
 from tuf.api.serialization import DeserializationError
+from tuf.api.serialization.json import JSONDeserializer
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +92,34 @@ class TestSerialization(unittest.TestCase):
         ).encode("utf-8")
 
         self.assertEqual(test_bytes, md.to_bytes())
+
+    def test_metadata_subclass_loading(self) -> None:
+        class DerivedMetadata(Metadata[Timestamp]):
+            pass
+
+        class CustomJSONDeserializer(JSONDeserializer):
+            def __init__(self) -> None:
+                pass
+
+        data = self.valid_metadata["no signatures"]
+        self.assertIs(type(Metadata.from_bytes(data)), Metadata)
+        self.assertIs(type(DerivedMetadata.from_bytes(data)), DerivedMetadata)
+        self.assertIs(
+            type(DerivedMetadata.from_bytes(data, JSONDeserializer())), Metadata
+        )
+        self.assertIs(
+            type(Metadata.from_bytes(data, JSONDeserializer(DerivedMetadata))),
+            DerivedMetadata,
+        )
+        self.assertIs(
+            type(Metadata.from_bytes(data, CustomJSONDeserializer())), Metadata
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "timestamp.json"
+            path.write_bytes(data)
+            self.assertIs(
+                type(DerivedMetadata.from_file(str(path))), DerivedMetadata
+            )
 
     invalid_signatures = {
         "missing keyid attribute in a signature": '{ "sig": "abc" }',
